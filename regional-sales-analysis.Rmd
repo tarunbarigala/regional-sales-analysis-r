@@ -1,0 +1,208 @@
+---
+title: "BIS597v"
+output:
+  word_document: default
+  html_notebook: default
+---
+
+BIS 597v Mid project. You have two data sets, one for the central region and one for the western region.  You may need to edit the code below for the path to the files.
+
+```{r}
+library(lubridate)
+library(readr)
+library(tidyr)
+library(tidyverse)
+#load from CSV
+centralData <- read.csv("Orders_Central.csv", header=TRUE)
+westData <- read.csv("orders_west.csv", header=TRUE)
+eastData <- read.delim("Orders_East.txt", header=TRUE, sep='\t')
+```
+
+
+
+
+```{r}
+central_clean <- centralData %>%
+  mutate(
+    Region = "Central",
+    
+    OrderDate = make_date(Order.Year, Order.Month, Order.Day),
+    ShipDate  = make_date(Ship.Year, Ship.Month, Ship.Day),
+    time_to_ship = as.numeric(ShipDate - OrderDate),
+    
+    Sales      = as.numeric(Sales),
+    Profit     = as.numeric(Profit),
+    Quantity   = as.numeric(Quantity),
+    Discount   = as.numeric(Discounts),
+
+    ProductName = Product    # rename to match other datasets
+  ) %>%
+  select(Region, Order.ID, Customer.ID, Customer.Name,
+         OrderDate, ShipDate, time_to_ship,
+         City, State, Country, Postal.Code,
+         Category, Sub.Category, Product.ID, ProductName,
+         Segment, Sales, Quantity, Profit, Discount)
+
+```
+
+
+
+```{r}
+west_clean <- westData %>%
+  select(-starts_with("Right_")) %>%   # remove duplicate columns
+  mutate(
+    Region = Region,   # already exists
+    
+    OrderDate = as.Date(Order.Date),
+    ShipDate  = as.Date(Ship.Date),
+    time_to_ship = as.numeric(ShipDate - OrderDate),
+    
+    Sales      = as.numeric(Sales),
+    Profit     = as.numeric(Profit),
+    Quantity   = as.numeric(Quantity),
+    Discount   = as.numeric(Discount),
+    
+    ProductName = Product.Name    # rename to match Central/East
+  ) %>%
+  select(Region, Order.ID, Customer.ID, Customer.Name,
+         OrderDate, ShipDate, time_to_ship,
+         City, State, Country, Postal.Code,
+         Category, Sub.Category, Product.ID, ProductName,
+         Segment, Sales, Quantity, Profit, Discount)
+
+```
+
+
+```{r}
+east_clean <- eastData %>%
+  mutate(
+    Region = Region,   # exists
+    
+    OrderDate = as.Date(Order.Date, format = "%m/%d/%Y %H:%M"),
+    ShipDate  = as.Date(Ship.Date,  format = "%m/%d/%Y %H:%M"),
+    time_to_ship = as.numeric(ShipDate - OrderDate),
+    
+    Sales     = parse_number(Sales),
+    Profit    = as.numeric(Profit),
+    Quantity  = as.numeric(Quantity),
+    Discount  = as.numeric(Discount),
+    
+    ProductName = Product.Name     # rename
+  ) %>%
+  select(Region, Order.ID, Customer.ID, Customer.Name,
+         OrderDate, ShipDate, time_to_ship,
+         City, State, Country, Postal.Code,
+         Category, Sub.Category, Product.ID, ProductName,
+         Segment, Sales, Quantity, Profit, Discount)
+
+```
+
+
+
+```{r}
+allData <- bind_rows(central_clean, west_clean, east_clean) %>%
+  mutate(
+    Year = year(OrderDate)
+  )
+
+```
+
+
+
+
+which region, on average, ships products faster:
+
+```{r}
+allData %>%
+  group_by(Region) %>%
+  summarise(avg_ship_days = mean(time_to_ship, na.rm = TRUE))
+
+```
+On Average West provides less average number of shipping days which is 3.90, compared to east and central
+
+
+Which products ship slowest by region:
+```{r}
+slow_products <- allData %>%
+  group_by(Region, ProductName) %>%
+  summarise(
+    avg_ship = mean(time_to_ship, na.rm = TRUE),
+    n_orders = n(),
+    .groups = "drop"
+  )
+
+top3_slowest_by_region <- slow_products %>%
+  group_by(Region) %>%
+  slice_max(avg_ship, n = 3, with_ties = FALSE) %>%
+  arrange(Region, desc(avg_ship))
+
+top3_slowest_by_region
+
+
+```
+
+Plot time to ship by category, by year.
+
+```{r}
+ggplot(allData, aes(Category, time_to_ship)) +
+  geom_boxplot() +
+  facet_wrap(~Year) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+```
+
+
+
+which categories have highest profit by region, chain-wide?
+
+```{r}
+allData %>%
+  group_by(Region, Category) %>%
+  summarise(total_profit = sum(Profit, na.rm = TRUE)) %>%
+  slice_max(total_profit, n = 1)
+
+```
+Among all three regions, West region has the most profit by region
+
+which segments have the lowest profit by region?
+
+```{r}
+allData %>%
+  group_by(Region, Segment) %>%
+  summarise(total_profit = sum(Profit, na.rm = TRUE)) %>%
+  slice_min(total_profit, n = 1)
+
+```
+Central region has the least profit by region
+
+What are yearly sales by region?
+
+```{r}
+allData %>%
+  group_by(Region, Year) %>%
+  summarise(total_sales = sum(Sales, na.rm = TRUE))
+
+```
+
+
+-----Grads only-----
+Which customer purchased the most (by dollar amount, in a single order) store-wide and by region and what did they buy?
+
+
+```{r}
+order_totals <- allData %>%
+  group_by(Order.ID, Region, Customer.Name) %>%
+  summarise(order_total = sum(Sales, na.rm = TRUE), .groups = "drop")
+
+biggest_order <- order_totals %>%
+  slice_max(order_total, n = 1, with_ties = FALSE)
+
+biggest_order
+
+
+```
+
+
+
+
+
